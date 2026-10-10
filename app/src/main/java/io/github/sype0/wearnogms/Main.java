@@ -36,6 +36,7 @@ public class Main implements IXposedHookLoadPackage {
     /** microG's com.android.vending is a FakeStore stub: any market:// redirect to it is a dead end. */
     private static final String VENDING = "com.android.vending";
     private static final String WATCH_MANAGER = "com.samsung.android.app.watchmanager";
+    private static final String CHINA_APP = "com.google.android.wearable.app.cn";
 
     @Override
     public void handleLoadPackage(LoadPackageParam lpp) {
@@ -45,6 +46,29 @@ public class Main implements IXposedHookLoadPackage {
             hookWatchManager(lpp.classLoader);
         } else if (lpp.packageName.startsWith("com.samsung.wearable.") || lpp.packageName.startsWith("com.samsung.android.waterplugin")) {
             hookWatchPlugin(lpp.classLoader);
+        } else if (CHINA_APP.equals(lpp.packageName)) {
+            hookChinaApp(lpp.classLoader);
+        }
+    }
+
+    // ---- Wear OS China app: phone switching -----------------------------------------------
+
+    /**
+     * The China app ships the phone-switching ("node migration") code but keeps it behind a
+     * Phenotype flag that is off, so WearableService.putConfig() rejects the SDK's migrating
+     * ConnectionConfiguration with "called with a migrating config but the feature is not
+     * enabled" (status 4014) and the plugin fails with PhoneSwitchingSetupStep API_ERROR.
+     * Obfuscated names below are from Wear OS China 2.68.201.724051215.le:
+     *  hzx.O() = PhoneSwitchingFeature.enablePhoneSwitching, hzx.N() = ...enableConnectionStateApi.
+     */
+    private static void hookChinaApp(ClassLoader cl) {
+        for (String m : new String[] {"O", "N"}) {
+            try {
+                XposedHelpers.findAndHookMethod("hzx", cl, m, XC_MethodReplacement.returnConstant(true));
+                log("hooked hzx." + m + "() -> true (phone switching feature flag)");
+            } catch (Throwable t) {
+                log("hzx." + m + " hook failed (China app version changed?): " + t);
+            }
         }
     }
 
