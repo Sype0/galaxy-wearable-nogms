@@ -33,6 +33,8 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage.LoadPackageParam;
 public class Main implements IXposedHookLoadPackage {
     private static final String TAG = "WearNoGms";
     private static final String GMS = "com.google.android.gms";
+    /** microG's com.android.vending is a FakeStore stub: any market:// redirect to it is a dead end. */
+    private static final String VENDING = "com.android.vending";
     private static final String WATCH_MANAGER = "com.samsung.android.app.watchmanager";
 
     @Override
@@ -128,16 +130,16 @@ public class Main implements IXposedHookLoadPackage {
                     Iterator<?> it = list.iterator();
                     boolean removed = false;
                     while (it.hasNext()) {
-                        if (GMS.equals(packageOf(it.next()))) {
+                        if (isHidden(packageOf(it.next()))) {
                             it.remove();
                             removed = true;
                         }
                     }
-                    if (removed) log("filtered " + GMS + " out of " + param.method.getName());
+                    if (removed) log("filtered hidden packages out of " + param.method.getName());
                 } catch (UnsupportedOperationException e) {
                     // Immutable list: rebuild without GMS.
                     java.util.ArrayList<Object> copy = new java.util.ArrayList<>();
-                    for (Object o : list) if (!GMS.equals(packageOf(o))) copy.add(o);
+                    for (Object o : list) if (!isHidden(packageOf(o))) copy.add(o);
                     param.setResult(copy);
                 }
             }
@@ -155,7 +157,7 @@ public class Main implements IXposedHookLoadPackage {
         XC_MethodHook nullIfGms = new XC_MethodHook() {
             @Override
             protected void afterHookedMethod(MethodHookParam param) {
-                if (GMS.equals(packageOf(param.getResult()))) {
+                if (isHidden(packageOf(param.getResult()))) {
                     param.setResult(null);
                 }
             }
@@ -164,7 +166,7 @@ public class Main implements IXposedHookLoadPackage {
                 "resolveActivity", "resolveActivityAsUser", "resolveContentProvider"}) {
             hookAll(apm, m, nullIfGms);
         }
-        log("GMS hidden from PackageManager");
+        log("GMS and Play Store hidden from PackageManager");
     }
 
     private static void hookAll(Class<?> clazz, String method, XC_MethodHook hook) {
@@ -177,9 +179,13 @@ public class Main implements IXposedHookLoadPackage {
         }
     }
 
+    private static boolean isHidden(String pkg) {
+        return GMS.equals(pkg) || VENDING.equals(pkg);
+    }
+
     private static boolean isGms(Object arg) {
-        if (arg instanceof String) return GMS.equals(arg);
-        if (arg instanceof VersionedPackage) return GMS.equals(((VersionedPackage) arg).getPackageName());
+        if (arg instanceof String) return isHidden((String) arg);
+        if (arg instanceof VersionedPackage) return isHidden(((VersionedPackage) arg).getPackageName());
         return false;
     }
 

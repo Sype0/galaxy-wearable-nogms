@@ -1,7 +1,7 @@
 # Galaxy Wearable NoGMS
 
 LSPosed modülü. Galaxy Wearable'ın, saat eklentisinin (Galaxy Watch Manager) ve Wear OS Çin
-uygulamasının gözünden Google Play Hizmetleri'ni (microG dahil) gizler; böylece Galaxy Wearable,
+uygulamasının gözünden Google Play Hizmetleri'ni (microG dahil) ve Play Store'u (microG FakeStore) gizler; böylece Galaxy Wearable,
 Çin'deki telefonlarda yaptığı gibi Wear OS Çin uygulamasını kurar ve saat onun üzerinden eşleşir.
 Ayrıca Galaxy Watch7'de kurulumu durduran bölge kontrolünü (`checkDeviceRegion`) kapatır.
 
