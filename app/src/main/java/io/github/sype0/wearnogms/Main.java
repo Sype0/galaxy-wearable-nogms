@@ -72,8 +72,14 @@ public class Main implements IXposedHookLoadPackage {
                             Object step = param.args[0];
                             String name = step == null ? "null" : step.getClass().getName();
                             log("processUnknownSetupStep: " + name);
-                            if (step == null || !CHINA_STEP.equals(name)) return;
+                            if (step == null) return;
                             try {
+                                // The SDK hands out an obfuscated subclass (e.g. wear_companion.Kz), so check by type.
+                                Class<?> chinaStep = XposedHelpers.findClass(CHINA_STEP, cl);
+                                if (!chinaStep.isInstance(step)) {
+                                    log("not a ChinaPersistentServiceStep, leaving it to Samsung");
+                                    return;
+                                }
                                 Object owner = XposedHelpers.callMethod(param.thisObject, "getLifeCycleOwner");
                                 Class<?> kt = XposedHelpers.findClass(CHINA_STEP_KT, cl);
                                 XposedHelpers.callStaticMethod(kt, "work", step, owner);
