@@ -1,0 +1,47 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Build unsigned APK
+        run: |
+          version="0.1.${{ github.run_number }}"
+          ./gradlew --console=plain :app:assembleRelease \
+            -Pwearnogms.versionCode=${{ github.run_number }} -Pwearnogms.versionName="$version"
+          cp app/build/outputs/apk/release/app-release-unsigned.apk "wearnogms-$version-unsigned.apk"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: wearnogms-*-unsigned.apk
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" wearnogms-"$VERSION"-unsigned.apk \
+            --title "v$VERSION" \
+            --notes "Unsigned LSPosed module APK; sign with apksigner before installing."

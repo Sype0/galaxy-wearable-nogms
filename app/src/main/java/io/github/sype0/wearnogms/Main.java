@@ -1,0 +1,203 @@
+package io.github.sype0.wearnogms;
+
+import android.bluetooth.BluetoothDevice;
+import android.content.Context;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ProviderInfo;
+import android.content.pm.ResolveInfo;
+import android.content.pm.VersionedPackage;
+
+import java.util.Iterator;
+import java.util.List;
+
+import de.robv.android.xposed.IXposedHookLoadPackage;
+import de.robv.android.xposed.XC_MethodHook;
+import de.robv.android.xposed.XC_MethodReplacement;
+import de.robv.android.xposed.XposedBridge;
+import de.robv.android.xposed.XposedHelpers;
+import de.robv.android.xposed.callbacks.XC_LoadPackage.LoadPackageParam;
+
+/**
+ * Makes Galaxy Wearable and its Wear OS watch plugin behave as on a phone without
+ * Google Play services, so they install and use the Wear OS China companion
+ * (com.google.android.wearable.app.cn), which carries its own Bluetooth transport.
+ *
+ * Verified against Galaxy Wearable 2.2.72.26092361 and Galaxy Watch Manager 2.2.11.26071051:
+ *  - GoogleRequirementUtils.isChinaEdition(): on non-Samsung phones = !GMS installed/enabled
+ *  - BluetoothUuidUtil.checkDeviceRegion(): phoneChina XOR watchChinaUuid -> WEAR_OS_NOT_SUPPORTED_PHONE
+ *  - Google's wear companion SDK (Nw.a): China = GMS result SERVICE_MISSING(1) or SERVICE_INVALID(9)
+ *  - WearableClient binds to the China app whenever it is installed with a Google signature.
+ */
+public class Main implements IXposedHookLoadPackage {
+    private static final String TAG = "WearNoGms";
+    private static final String GMS = "com.google.android.gms";
+    private static final String WATCH_MANAGER = "com.samsung.android.app.watchmanager";
+
+    @Override
+    public void handleLoadPackage(LoadPackageParam lpp) {
+        log("loaded in " + lpp.packageName + " (" + lpp.processName + ")");
+        hideGms(lpp.classLoader);
+        if (WATCH_MANAGER.equals(lpp.packageName)) {
+            hookWatchManager(lpp.classLoader);
+        }
+    }
+
+    // ---- Galaxy Wearable specific -------------------------------------------------------
+
+    private static void hookWatchManager(ClassLoader cl) {
+        try {
+            XposedHelpers.findAndHookMethod(
+                    "com.samsung.android.app.global.utils.GoogleRequirementUtils", cl,
+                    "isChinaEdition", Context.class,
+                    XC_MethodReplacement.returnConstant(true));
+            log("hooked GoogleRequirementUtils.isChinaEdition -> true");
+        } catch (Throwable t) {
+            log("isChinaEdition hook failed: " + t);
+        }
+        try {
+            XposedHelpers.findAndHookMethod(
+                    "com.samsung.android.app.twatchmanager.connectionmanager.util.BluetoothUuidUtil", cl,
+                    "checkDeviceRegion", Context.class, BluetoothDevice.class,
+                    XC_MethodReplacement.returnConstant(false));
+            log("hooked BluetoothUuidUtil.checkDeviceRegion -> false");
+        } catch (Throwable t) {
+            log("checkDeviceRegion hook failed: " + t);
+        }
+    }
+
+    // ---- Hide com.google.android.gms from PackageManager ---------------------------------
+
+    private static void hideGms(ClassLoader cl) {
+        final Class<?> apm;
+        try {
+            apm = XposedHelpers.findClass("android.app.ApplicationPackageManager", cl);
+        } catch (Throwable t) {
+            log("ApplicationPackageManager not found: " + t);
+            return;
+        }
+
+        XC_MethodHook nameNotFound = new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                if (isGms(param.args.length > 0 ? param.args[0] : null)) {
+                    param.setThrowable(new PackageManager.NameNotFoundException(GMS));
+                }
+            }
+        };
+        for (String m : new String[]{
+                "getPackageInfo", "getPackageInfoAsUser",
+                "getApplicationInfo", "getApplicationInfoAsUser",
+                "getPackageUid", "getPackageUidAsUser", "getPackageGids"}) {
+            hookAll(apm, m, nameNotFound);
+        }
+
+        XC_MethodHook illegalArg = new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                if (isGms(param.args.length > 0 ? param.args[0] : null)) {
+                    param.setThrowable(new IllegalArgumentException("Unknown package: " + GMS));
+                }
+            }
+        };
+        for (String m : new String[]{"getApplicationEnabledSetting", "getInstallerPackageName"}) {
+            hookAll(apm, m, illegalArg);
+        }
+
+        XC_MethodHook returnNull = new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                if (isGms(param.args.length > 0 ? param.args[0] : null)) {
+                    param.setResult(null);
+                }
+            }
+        };
+        for (String m : new String[]{"getLaunchIntentForPackage", "getLeanbackLaunchIntentForPackage",
+                "getApplicationIcon", "getApplicationLabel"}) {
+            hookAll(apm, m, returnNull);
+        }
+
+        XC_MethodHook filterList = new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                Object result = param.getResult();
+                if (!(result instanceof List)) return;
+                List<?> list = (List<?>) result;
+                try {
+                    Iterator<?> it = list.iterator();
+                    boolean removed = false;
+                    while (it.hasNext()) {
+                        if (GMS.equals(packageOf(it.next()))) {
+                            it.remove();
+                            removed = true;
+                        }
+                    }
+                    if (removed) log("filtered " + GMS + " out of " + param.method.getName());
+                } catch (UnsupportedOperationException e) {
+                    // Immutable list: rebuild without GMS.
+                    java.util.ArrayList<Object> copy = new java.util.ArrayList<>();
+                    for (Object o : list) if (!GMS.equals(packageOf(o))) copy.add(o);
+                    param.setResult(copy);
+                }
+            }
+        };
+        for (String m : new String[]{
+                "getInstalledPackages", "getInstalledPackagesAsUser",
+                "getInstalledApplications", "getInstalledApplicationsAsUser",
+                "queryIntentServices", "queryIntentServicesAsUser",
+                "queryIntentActivities", "queryIntentActivitiesAsUser",
+                "queryBroadcastReceivers", "queryBroadcastReceiversAsUser",
+                "queryContentProviders"}) {
+            hookAll(apm, m, filterList);
+        }
+
+        XC_MethodHook nullIfGms = new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                if (GMS.equals(packageOf(param.getResult()))) {
+                    param.setResult(null);
+                }
+            }
+        };
+        for (String m : new String[]{"resolveService", "resolveServiceAsUser",
+                "resolveActivity", "resolveActivityAsUser", "resolveContentProvider"}) {
+            hookAll(apm, m, nullIfGms);
+        }
+        log("GMS hidden from PackageManager");
+    }
+
+    private static void hookAll(Class<?> clazz, String method, XC_MethodHook hook) {
+        try {
+            if (XposedBridge.hookAllMethods(clazz, method, hook).isEmpty()) {
+                log("no method named " + method);
+            }
+        } catch (Throwable t) {
+            log("hook " + method + " failed: " + t);
+        }
+    }
+
+    private static boolean isGms(Object arg) {
+        if (arg instanceof String) return GMS.equals(arg);
+        if (arg instanceof VersionedPackage) return GMS.equals(((VersionedPackage) arg).getPackageName());
+        return false;
+    }
+
+    private static String packageOf(Object o) {
+        if (o == null) return null;
+        if (o instanceof PackageInfo) return ((PackageInfo) o).packageName;
+        if (o instanceof ApplicationInfo) return ((ApplicationInfo) o).packageName;
+        if (o instanceof ProviderInfo) return ((ProviderInfo) o).packageName;
+        if (o instanceof ResolveInfo) {
+            ResolveInfo ri = (ResolveInfo) o;
+            if (ri.serviceInfo != null) return ri.serviceInfo.packageName;
+            if (ri.activityInfo != null) return ri.activityInfo.packageName;
+            if (ri.providerInfo != null) return ri.providerInfo.packageName;
+        }
+        return null;
+    }
+
+    private static void log(String msg) {
+        XposedBridge.log(TAG + ": " + msg);
+    }
+}

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="xposed_scope">
+        <item>com.samsung.android.app.watchmanager</item>
+        <item>com.samsung.android.waterplugin</item>
+        <item>com.samsung.accessory</item>
+        <item>com.google.android.wearable.app.cn</item>
+    </string-array>
+</resources>

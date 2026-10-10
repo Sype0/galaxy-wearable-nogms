@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Galaxy Wearable NoGMS</string>
+    <string name="xposed_description">Hides Google Play services from Galaxy Wearable, its watch plugin and the Wear OS China app so a Wear OS Galaxy Watch pairs through the China app; also disables the Watch7 region check.</string>
+</resources>
