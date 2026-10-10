@@ -2,6 +2,7 @@ package io.github.sype0.wearnogms;
 
 import android.bluetooth.BluetoothDevice;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -69,6 +70,25 @@ public class Main implements IXposedHookLoadPackage {
             } catch (Throwable t) {
                 log("hzx." + m + " hook failed (China app version changed?): " + t);
             }
+        }
+        // hdd.t(fragmentTag, deviceAddress, callingPackage) builds the explicit Intent for
+        // com.google.android.gms/...accountmatching.ui.AccountMatchingActivity; with microG the
+        // start throws ActivityNotFoundException inside the transport thread and the migration
+        // connection is torn down and retried forever. Point it at our invisible activity.
+        try {
+            XposedHelpers.findAndHookMethod("hdd", cl, "t", String.class, String.class, String.class,
+                    new XC_MethodHook() {
+                        @Override
+                        protected void afterHookedMethod(MethodHookParam param) {
+                            Intent in = (Intent) param.getResult();
+                            if (in == null) return;
+                            in.setClassName("io.github.sype0.wearnogms", "io.github.sype0.wearnogms.NoopActivity");
+                            log("AccountMatchingActivity intent redirected to NoopActivity, fragment=" + param.args[0]);
+                        }
+                    });
+            log("hooked hdd.t (account matching UI intent)");
+        } catch (Throwable t) {
+            log("hdd.t hook failed (China app version changed?): " + t);
         }
     }
 
