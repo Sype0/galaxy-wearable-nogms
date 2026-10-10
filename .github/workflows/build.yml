@@ -25,23 +25,32 @@ jobs:
           java-version: 21
       - uses: gradle/actions/setup-gradle@v5
 
-      - name: Build unsigned APK
+      - name: Build APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          WEARNOGMS_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          WEARNOGMS_KEY_ALIAS: wearnogms
         run: |
           version="0.1.${{ github.run_number }}"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            export WEARNOGMS_KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
+          fi
           ./gradlew --console=plain :app:assembleRelease \
             -Pwearnogms.versionCode=${{ github.run_number }} -Pwearnogms.versionName="$version"
-          cp app/build/outputs/apk/release/app-release-unsigned.apk "wearnogms-$version-unsigned.apk"
+          apk=$(ls app/build/outputs/apk/release/app-release*.apk | head -1)
+          cp "$apk" "wearnogms-$version.apk"
           echo "VERSION=$version" >> "$GITHUB_ENV"
 
       - uses: actions/upload-artifact@v4
         with:
           name: apk
-          path: wearnogms-*-unsigned.apk
+          path: wearnogms-*.apk
 
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v$VERSION" wearnogms-"$VERSION"-unsigned.apk \
+          gh release create "v$VERSION" wearnogms-"$VERSION".apk \
             --title "v$VERSION" \
-            --notes "Unsigned LSPosed module APK; sign with apksigner before installing."
+            --notes "LSPosed module APK (signed on CI). Scope: Galaxy Wearable, Galaxy Watch Manager, Samsung Accessory Service, Wear OS China app."

@@ -17,11 +17,23 @@ android {
         versionName = versionNameProp
     }
 
+    val ksFile = System.getenv("WEARNOGMS_KEYSTORE_FILE")
+    if (ksFile != null) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(ksFile)
+                storePassword = System.getenv("WEARNOGMS_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("WEARNOGMS_KEY_ALIAS") ?: "wearnogms"
+                keyPassword = System.getenv("WEARNOGMS_KEY_PASSWORD") ?: System.getenv("WEARNOGMS_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Unsigned on purpose: the APK is signed on the phone with apksigner.
-            signingConfig = null
+            // Signed on CI from the KEYSTORE_BASE64 secret; unsigned when no keystore is given.
+            signingConfig = if (ksFile != null) signingConfigs.getByName("release") else null
         }
     }
 
