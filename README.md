@@ -10,3 +10,8 @@ Kapsam: `com.samsung.android.app.watchmanager`, `com.samsung.android.waterplugin
 
 Analiz edilen sürümler: Galaxy Wearable 2.2.72.26092361, Galaxy Watch Manager 2.2.11.26071051.
 Arka plan: microg/GmsCore issue #2843.
+
+Telefon değiştirme ("yeni telefona aktar") akışı: Samsung'un `GoogleResetSetupStepManager`'ı Google SDK'sının
+Çin modundaki ilk adımı (`ChinaPersistentServiceStep`) tanımaz ve ERROR_RESET verir. Modül, eklentide
+`SetupWizardSetupStepManager.processUnknownSetupStep`'i yakalayıp bu adımı normal kurulumdaki gibi
+`ChinaPersistentServiceStepKt.work` ile işletir.

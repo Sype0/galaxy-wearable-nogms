@@ -43,6 +43,50 @@ public class Main implements IXposedHookLoadPackage {
         hideGms(lpp.classLoader);
         if (WATCH_MANAGER.equals(lpp.packageName)) {
             hookWatchManager(lpp.classLoader);
+        } else if (lpp.packageName.startsWith("com.samsung.wearable.") || lpp.packageName.startsWith("com.samsung.android.waterplugin")) {
+            hookWatchPlugin(lpp.classLoader);
+        }
+    }
+
+    // ---- Galaxy Watch plugin: phone-switching flow --------------------------------------
+
+    private static final String CHINA_STEP =
+            "com.google.android.libraries.wear.companion.setup.steps.china.ChinaPersistentServiceStep";
+    private static final String CHINA_STEP_KT =
+            "com.samsung.android.companionservice.oobe.steps.google.extension.ChinaPersistentServiceStepKt";
+
+    /**
+     * In phone-switching mode Samsung's GoogleResetSetupStepManager does not know the China SDK's
+     * first step (ChinaPersistentServiceStep) and aborts with ERROR_RESET. The new-setup manager
+     * (GoogleB2CSetupStepManager) runs ChinaPersistentServiceStepKt.work(step, lifecycleOwner); do the same.
+     */
+    private static void hookWatchPlugin(final ClassLoader cl) {
+        try {
+            XposedHelpers.findAndHookMethod(
+                    "com.samsung.android.companionservice.oobe.SetupWizardSetupStepManager", cl,
+                    "processUnknownSetupStep",
+                    "com.google.android.libraries.wear.companion.setup.SetupStep",
+                    new XC_MethodHook() {
+                        @Override
+                        protected void beforeHookedMethod(MethodHookParam param) {
+                            Object step = param.args[0];
+                            String name = step == null ? "null" : step.getClass().getName();
+                            log("processUnknownSetupStep: " + name);
+                            if (step == null || !CHINA_STEP.equals(name)) return;
+                            try {
+                                Object owner = XposedHelpers.callMethod(param.thisObject, "getLifeCycleOwner");
+                                Class<?> kt = XposedHelpers.findClass(CHINA_STEP_KT, cl);
+                                XposedHelpers.callStaticMethod(kt, "work", step, owner);
+                                param.setResult(null);
+                                log("handled ChinaPersistentServiceStep via " + CHINA_STEP_KT);
+                            } catch (Throwable t) {
+                                log("ChinaPersistentServiceStep handling failed: " + t);
+                            }
+                        }
+                    });
+            log("hooked SetupWizardSetupStepManager.processUnknownSetupStep");
+        } catch (Throwable t) {
+            log("plugin hook failed (not the setup process?): " + t);
         }
     }
 
